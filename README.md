@@ -31,13 +31,5 @@ This project is a standard Android Gradle project.
 ### Build on GitHub Actions
 A workflow is included at `.github/workflows/build-apk.yml`. Run it to download the debug APK artifact.
 
-### Build locally (requires Android SDK + JDK)
-```bash
-gradle :app:assembleDebug
-```
-
-APK output:
-`app/build/outputs/apk/debug/app-debug.apk`
-
 ---
 Built by Jashan.
