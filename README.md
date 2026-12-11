@@ -1,6 +1,9 @@
 # Veil
 
-Veil is a minimal, dark, typography-focused Android browser built for private, no-sign-in browsing sessions.
+**Veil** is a minimal, dark, typography-focused Android browser built for private, no-sign-in browsing sessions.
+
+> private. quiet. untracked.  
+> Made by **Jashan Singh (Jashan)**.
 
 ## Features
 
@@ -8,7 +11,7 @@ Veil is a minimal, dark, typography-focused Android browser built for private, n
 - No sign-in, no accounts
 - No browsing history saved by the app
 - Cookies/cache/form data/WebStorage cleared on exit (best effort)
-- Picture-in-Picture mode ("PiP" button) for a mini floating browser window
+- **Picture-in-Picture mode** (mini floating browser window) so you can browse while using other apps
 - Dark aesthetic typography-first UI
 
 ## Privacy note (important)
@@ -25,8 +28,8 @@ For stronger anonymity, use Tor Browser (or a Tor-enabled setup). Veil is a loca
 
 This project is a standard Android Gradle project.
 
-### Build on GitHub Actions (recommended for low-storage machines)
-A workflow is included at `.github/workflows/build-apk.yml`. Push this repo to GitHub and run the workflow to download the debug APK artifact.
+### Build on GitHub Actions
+A workflow is included at `.github/workflows/build-apk.yml`. Run it to download the debug APK artifact.
 
 ### Build locally (requires Android SDK + JDK)
 ```bash
@@ -35,3 +38,6 @@ gradle :app:assembleDebug
 
 APK output:
 `app/build/outputs/apk/debug/app-debug.apk`
+
+---
+Built by Jashan.
