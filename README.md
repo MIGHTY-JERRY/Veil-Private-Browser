@@ -12,6 +12,7 @@
 - No browsing history saved by the app
 - Cookies/cache/form data/WebStorage cleared on exit (best effort)
 - **Picture-in-Picture mode** (mini floating browser window) so you can browse while using other apps
+- **PiP controls**: close session (X), adjust PiP size (wide/tall/square), and expand back to full app
 - Dark aesthetic typography-first UI
 
 ## Privacy note (important)

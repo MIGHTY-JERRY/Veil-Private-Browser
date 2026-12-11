@@ -1,9 +1,15 @@
 package com.veil.browser;
 
+import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
+import android.app.RemoteAction;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,7 +36,16 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class MainActivity extends AppCompatActivity {
+
+    private static final String ACTION_PIP_CONTROL = "com.veil.browser.action.PIP_CONTROL";
+    private static final String EXTRA_PIP_COMMAND = "pip_command";
+    private static final String CMD_CLOSE = "close";
+    private static final String CMD_EXPAND = "expand";
+    private static final String CMD_TOGGLE_SIZE = "toggle_size";
 
     private WebView webView;
     private EditText urlInput;
@@ -40,6 +55,34 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout urlRow;
     private LinearLayout bottomBar;
     private View root;
+
+    private int pipAspectMode = 0; // 0 = 16:9, 1 = 9:16, 2 = 1:1
+    private boolean pipReceiverRegistered = false;
+
+    private final BroadcastReceiver pipActionReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !ACTION_PIP_CONTROL.equals(intent.getAction())) return;
+            String cmd = intent.getStringExtra(EXTRA_PIP_COMMAND);
+            if (cmd == null) return;
+            switch (cmd) {
+                case CMD_CLOSE:
+                    // Direct cutoff from PiP.
+                    clearSession(false);
+                    finishAndRemoveTask();
+                    break;
+                case CMD_EXPAND:
+                    // Return to full app.
+                    bringToFront();
+                    break;
+                case CMD_TOGGLE_SIZE:
+                    togglePipAspect();
+                    break;
+                default:
+                    break;
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,6 +106,7 @@ public class MainActivity extends AppCompatActivity {
         TextView clearButton = findViewById(R.id.clearButton);
 
         configureWebView();
+        registerPipReceiver();
 
         pipButton.setOnClickListener(v -> enterVeilPip());
         goButton.setOnClickListener(v -> loadFromInput());
@@ -92,7 +136,8 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void handleOnBackPressed() {
                 if (isInPictureInPictureMode()) {
-                    // Let system handle; but keep safe.
+                    // In PiP, back closes session for privacy.
+                    clearSession(false);
                     finishAndRemoveTask();
                     return;
                 }
@@ -191,6 +236,21 @@ public class MainActivity extends AppCompatActivity {
 
     private void handleIntent(Intent intent) {
         if (intent == null) return;
+        // Handle PiP control intents delivered via activity intent (fallback).
+        if (ACTION_PIP_CONTROL.equals(intent.getAction())) {
+            String cmd = intent.getStringExtra(EXTRA_PIP_COMMAND);
+            if (CMD_CLOSE.equals(cmd)) {
+                clearSession(false);
+                finishAndRemoveTask();
+                return;
+            } else if (CMD_EXPAND.equals(cmd)) {
+                // Already coming to front.
+                return;
+            } else if (CMD_TOGGLE_SIZE.equals(cmd)) {
+                togglePipAspect();
+                return;
+            }
+        }
         Uri data = intent.getData();
         if (data != null) {
             String url = data.toString();
@@ -225,18 +285,102 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         try {
-            Rational aspect = new Rational(16, 9);
-            // If web content is tall, use a portrait-ish ratio.
-            if (webView.getHeight() > webView.getWidth() && webView.getWidth() > 0) {
-                aspect = new Rational(9, 16);
-            }
-            PictureInPictureParams params = new PictureInPictureParams.Builder()
-                    .setAspectRatio(aspect)
-                    .build();
+            PictureInPictureParams params = buildPipParams();
             enterPictureInPictureMode(params);
         } catch (Exception e) {
             Toast.makeText(this, "PiP unavailable on this device", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private PictureInPictureParams buildPipParams() {
+        Rational aspect = getPipAspectRatio();
+        PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                .setAspectRatio(aspect);
+
+        List<RemoteAction> actions = buildPipActions();
+        builder.setActions(actions);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setSeamlessResizeEnabled(true);
+            builder.setAutoEnterEnabled(false); // we manually control entry for predictability
+        }
+        return builder.build();
+    }
+
+    private void updatePipParams() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        if (!isInPictureInPictureMode()) return;
+        try {
+            setPictureInPictureParams(buildPipParams());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private Rational getPipAspectRatio() {
+        // Adjustable aspect modes for PiP.
+        switch (pipAspectMode) {
+            case 1:
+                return new Rational(9, 16); // tall
+            case 2:
+                return new Rational(1, 1);  // square
+            case 0:
+            default:
+                return new Rational(16, 9); // wide
+        }
+    }
+
+    private void togglePipAspect() {
+        pipAspectMode = (pipAspectMode + 1) % 3;
+        updatePipParams();
+        String label;
+        if (pipAspectMode == 1) label = "PiP: tall";
+        else if (pipAspectMode == 2) label = "PiP: square";
+        else label = "PiP: wide";
+        // Toast may not show in PiP on all devices, but harmless.
+        Toast.makeText(this, label, Toast.LENGTH_SHORT).show();
+    }
+
+    private List<RemoteAction> buildPipActions() {
+        List<RemoteAction> actions = new ArrayList<>();
+        actions.add(createPipAction(R.drawable.ic_pip_close, "Close", "Close Veil session", CMD_CLOSE, 1));
+        actions.add(createPipAction(R.drawable.ic_pip_adjust, "Adjust", "Adjust PiP window size", CMD_TOGGLE_SIZE, 2));
+        actions.add(createPipAction(R.drawable.ic_pip_expand, "Expand", "Return to full screen", CMD_EXPAND, 3));
+        return actions;
+    }
+
+    private RemoteAction createPipAction(int iconRes, String title, String desc, String command, int requestCode) {
+        Intent intent = new Intent(ACTION_PIP_CONTROL);
+        intent.setPackage(getPackageName());
+        intent.putExtra(EXTRA_PIP_COMMAND, command);
+
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(this, requestCode, intent, flags);
+        Icon icon = Icon.createWithResource(this, iconRes);
+        RemoteAction action = new RemoteAction(icon, title, desc, pendingIntent);
+        action.setEnabled(true);
+        return action;
+    }
+
+    private void registerPipReceiver() {
+        if (pipReceiverRegistered) return;
+        IntentFilter filter = new IntentFilter(ACTION_PIP_CONTROL);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(pipActionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(pipActionReceiver, filter);
+        }
+        pipReceiverRegistered = true;
+    }
+
+    private void bringToFront() {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.setAction(ACTION_PIP_CONTROL);
+        intent.putExtra(EXTRA_PIP_COMMAND, CMD_EXPAND);
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
     }
 
     @Override
@@ -253,6 +397,9 @@ public class MainActivity extends AppCompatActivity {
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         applyPipUi(isInPictureInPictureMode);
+        if (isInPictureInPictureMode) {
+            updatePipParams();
+        }
     }
 
     private void applyPipUi(boolean pip) {
@@ -322,6 +469,13 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (pipReceiverRegistered) {
+            try {
+                unregisterReceiver(pipActionReceiver);
+            } catch (Exception ignored) {
+            }
+            pipReceiverRegistered = false;
+        }
         clearSession(false);
         if (webView != null) {
             FrameLayout container = findViewById(R.id.webContainer);
