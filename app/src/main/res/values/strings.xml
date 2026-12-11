@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Veil</string>
+    <string name="search_hint">search or enter address</string>
+    <string name="pip">PiP</string>
+    <string name="back">Back</string>
+    <string name="forward">Forward</string>
+    <string name="refresh">Refresh</string>
+    <string name="clear">Clear</string>
+    <string name="home_tagline">private. quiet. untracked.</string>
+    <string name="home_title">veil</string>
+    <string name="home_note">This session stays local to the app. No sign-in. No saved history.</string>
+</resources>
